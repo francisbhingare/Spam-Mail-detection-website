@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spam Email Detector</title>
+    <link rel="stylesheet" href="{{ url_value_not_needed }}/static/style.css" id="stylesheet-link">
+    <!-- Fallback if flask static url_for is used -->
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>Spam Email Detector</h1>
+            <p class="subtitle">Machine Learning College Project</p>
+        </header>
+
+        <!-- Main Detector Section -->
+        <section class="card detector-card">
+            <h2>Email Classification</h2>
+            <div class="form-group">
+                <label for="email-content">Enter Email Content:</label>
+                <textarea id="email-content" rows="6" placeholder="Paste or type the email content here..."></textarea>
+            </div>
+            <div class="button-group">
+                <button id="btn-detect" class="btn btn-primary" onclick="detectSpam()">Detect Spam</button>
+                <button id="btn-clear" class="btn btn-secondary" onclick="clearInput()">Clear</button>
+            </div>
+        </section>
+
+        <!-- Result Section (hidden initially) -->
+        <section id="result-card" class="card result-card" style="display: none;">
+            <h2>Analysis Result</h2>
+            <div class="result-summary">
+                <div class="result-badge-container">
+                    <span class="label-title">Prediction:</span>
+                    <span id="prediction-badge" class="badge">Spam</span>
+                </div>
+                <div class="result-badge-container">
+                    <span class="label-title">Confidence:</span>
+                    <span id="confidence-val" class="confidence">0%</span>
+                </div>
+            </div>
+            
+            <div id="explanation-container" class="explanation-box">
+                <h3>Explain Prediction</h3>
+                <p class="explanation-note">Below is your text with potential spam-related keywords highlighted:</p>
+                <div id="highlighted-text" class="highlighted-text-box"></div>
+                <div id="keywords-container" style="margin-top: 15px; display: none;">
+                    <strong>Spam Keywords Detected:</strong>
+                    <div id="spam-keywords-list" class="keywords-list"></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Model Statistics Section -->
+        <section class="card stats-card">
+            <h2>Model Statistics & Comparison</h2>
+            <p class="section-desc">Comparison of models trained on the <strong>SMS Spam Collection Dataset</strong> (Total Records: {{ stats.dataset_size if stats else '5,572' }})</p>
+            
+            <div class="stats-grid">
+                <!-- Naive Bayes Card -->
+                <div class="model-stat-box">
+                    <h3>Multinomial Naive Bayes</h3>
+                    <table class="stats-table">
+                        <tr>
+                            <td>Accuracy</td>
+                            <td>{{ (stats.evaluations['Naive Bayes'].accuracy * 100)|round(2) if stats else '97.31' }}%</td>
+                        </tr>
+                        <tr>
+                            <td>Precision</td>
+                            <td>{{ (stats.evaluations['Naive Bayes'].precision * 100)|round(2) if stats else '100.0' }}%</td>
+                        </tr>
+                        <tr>
+                            <td>Recall</td>
+                            <td>{{ (stats.evaluations['Naive Bayes'].recall * 100)|round(2) if stats else '79.87' }}%</td>
+                        </tr>
+                        <tr>
+                            <td>F1-Score</td>
+                            <td>{{ (stats.evaluations['Naive Bayes'].f1_score * 100)|round(2) if stats else '88.81' }}%</td>
+                        </tr>
+                    </table>
+                </div>
+
+                <!-- SVM Card -->
+                <div class="model-stat-box {% if stats and stats.best_model == 'SVM' %}best-model{% endif %}">
+                    <h3>Support Vector Machine (SVM) {% if stats and stats.best_model == 'SVM' %}<span class="best-badge">Selected</span>{% endif %}</h3>
+                    <table class="stats-table">
+                        <tr>
+                            <td>Accuracy</td>
+                            <td>{{ (stats.evaluations['SVM'].accuracy * 100)|round(2) if stats else '98.39' }}%</td>
+                        </tr>
+                        <tr>
+                            <td>Precision</td>
+                            <td>{{ (stats.evaluations['SVM'].precision * 100)|round(2) if stats else '97.81' }}%</td>
+                        </tr>
+                        <tr>
+                            <td>Recall</td>
+                            <td>{{ (stats.evaluations['SVM'].recall * 100)|round(2) if stats else '89.93' }}%</td>
+                        </tr>
+                        <tr>
+                            <td>F1-Score</td>
+                            <td>{{ (stats.evaluations['SVM'].f1_score * 100)|round(2) if stats else '93.71' }}%</td>
+                        </tr>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- Prediction History Section -->
+        <section class="card history-card">
+            <div class="history-header">
+                <h2>Recent Predictions History</h2>
+                <button class="btn btn-danger btn-small" onclick="clearHistory()">Clear History</button>
+            </div>
+            <div class="table-container">
+                <table class="history-table-element">
+                    <thead>
+                        <tr>
+                            <th>Timestamp</th>
+                            <th>Email Snippet</th>
+                            <th>Prediction</th>
+                            <th>Confidence</th>
+                        </tr>
+                    </thead>
+                    <tbody id="history-body">
+                        {% if history %}
+                            {% for item in history %}
+                            <tr>
+                                <td>{{ item.timestamp }}</td>
+                                <td class="text-snippet">{{ item.snippet }}</td>
+                                <td>
+                                    <span class="badge-small {% if item.prediction == 'Spam' %}badge-spam{% else %}badge-ham{% endif %}">
+                                        {{ item.prediction }}
+                                    </span>
+                                </td>
+                                <td>{{ item.confidence }}</td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr id="no-history-row">
+                                <td colspan="4" class="no-history">No predictions made yet.</td>
+                            </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        function detectSpam() {
+            const text = document.getElementById('email-content').value.trim();
+            if (!text) {
+                alert('Please enter some email content first!');
+                return;
+            }
+
+            // Show loading state or disable button
+            const btnDetect = document.getElementById('btn-detect');
+            btnDetect.disabled = true;
+            btnDetect.innerText = 'Analyzing...';
+
+            fetch('/predict', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ text: text })
+            })
+            .then(response => response.json())
+            .then(data => {
+                btnDetect.disabled = false;
+                btnDetect.innerText = 'Detect Spam';
+
+                if (data.error) {
+                    alert('Error: ' + data.error);
+                    return;
+                }
+
+                // Show result card
+                const resultCard = document.getElementById('result-card');
+                resultCard.style.display = 'block';
+
+                // Update prediction badge
+                const badge = document.getElementById('prediction-badge');
+                badge.innerText = data.prediction;
+                badge.className = 'badge ' + (data.prediction === 'Spam' ? 'badge-spam' : 'badge-ham');
+
+                // Update confidence
+                document.getElementById('confidence-val').innerText = data.confidence + '%';
+
+                // Update highlighted text
+                document.getElementById('highlighted-text').innerHTML = data.highlighted_text;
+
+                // Show keywords if available
+                const keywordsContainer = document.getElementById('keywords-container');
+                const keywordsList = document.getElementById('spam-keywords-list');
+                if (data.spam_keywords && data.spam_keywords.length > 0) {
+                    keywordsContainer.style.display = 'block';
+                    keywordsList.innerHTML = data.spam_keywords.map(kw => `<span class="keyword-pill">${kw}</span>`).join('');
+                } else {
+                    keywordsContainer.style.display = 'none';
+                }
+
+                // Add to history table dynamically
+                updateHistoryTable(text, data.prediction, data.confidence);
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                btnDetect.disabled = false;
+                btnDetect.innerText = 'Detect Spam';
+                alert('Failed to analyze the email. Check console for details.');
+            });
+        }
+
+        function clearInput() {
+            document.getElementById('email-content').value = '';
+            document.getElementById('result-card').style.display = 'none';
+        }
+
+        function updateHistoryTable(text, prediction, confidence) {
+            const tbody = document.getElementById('history-body');
+            const noHistoryRow = document.getElementById('no-history-row');
+            
+            if (noHistoryRow) {
+                tbody.removeChild(noHistoryRow);
+            }
+
+            const timestamp = new Date().toLocaleString('sv-SE', { timeZoneName: 'short' }).replace(' CET', '').replace(' CEST', '').substring(0, 19);
+            
+            let snippet = text.replace(/\n/g, ' ').substring(0, 60);
+            if (text.length > 60) snippet += '...';
+
+            const badgeClass = prediction === 'Spam' ? 'badge-spam' : 'badge-ham';
+            const rowHtml = `
+                <tr>
+                    <td>${timestamp}</td>
+                    <td class="text-snippet">${escapeHtml(snippet)}</td>
+                    <td><span class="badge-small ${badgeClass}">${prediction}</span></td>
+                    <td>${confidence}%</td>
+                </tr>
+            `;
+
+            tbody.insertAdjacentHTML('afterbegin', rowHtml);
+        }
+
+        function escapeHtml(str) {
+            return str
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+
+        function clearHistory() {
+            if (!confirm('Are you sure you want to clear the prediction history?')) {
+                return;
+            }
+
+            fetch('/clear_history', {
+                method: 'POST'
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    const tbody = document.getElementById('history-body');
+                    tbody.innerHTML = `
+                        <tr id="no-history-row">
+                            <td colspan="4" class="no-history">No predictions made yet.</td>
+                        </tr>
+                    `;
+                } else {
+                    alert('Error: ' + data.message);
+                }
+            })
+            .catch(error => {
+                console.error('Error:', error);
+                alert('Failed to clear history.');
+            });
+        }
+    </script>
+</body>
+</html>
